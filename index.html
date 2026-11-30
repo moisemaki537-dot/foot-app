@@ -9,6 +9,9 @@
 body{background:#0f1115;color:#fff;padding-bottom:120px}
 header{background:#000;padding:14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:20;border-bottom:2px solid #00ff5a}
 header b{font-size:21px} header b span{color:#00ff5a}
+.header-right{display:flex;align-items:center;gap:10px}
+.pub-toggle-btn{background:#1a1d24;color:#00ff5a;border:1px solid #00ff5a;border-radius:16px;padding:5px 10px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap}
+.pub-toggle-btn.off{color:#ff453a;border-color:#ff453a;background:rgba(255,69,58,0.12)}
 .top{display:flex;align-items:center;gap:14px;overflow-x:auto;background:#1a1d24;padding:12px;font-weight:bold;white-space:nowrap}
 .top button{background:none;border:none;color:#888;font-weight:bold;font-size:13px;cursor:pointer;padding-bottom:5px}
 .top button.on{color:#fff;border-bottom:2px solid #00ff5a}
@@ -172,7 +175,10 @@ header b{font-size:21px} header b span{color:#00ff5a}
 <body>
 <header>
   <b id="headerTitle">⚽ BET <span>MOS</span></b>
-  <span id="headerAction" onclick="actionHeader()" style="display:none;cursor:pointer;font-size:19px;padding:2px 6px">🔍</span>
+  <div class="header-right">
+    <button id="btnTogglePub" class="pub-toggle-btn" onclick="basculerPub()" title="Activer ou désactiver la publicité">PUB : ON</button>
+    <span id="headerAction" onclick="actionHeader()" style="display:none;cursor:pointer;font-size:19px;padding:2px 6px">🔍</span>
+  </div>
 </header>
 
 <div class="top" id="topDateBar">
@@ -194,7 +200,6 @@ header b{font-size:21px} header b span{color:#00ff5a}
 
 <div id="page-favoris" style="display:none"><div class="card"><h3>⭐ Favoris</h3><div id="favList"></div></div></div>
 
-<!-- PAGE EXPLORER FAÇON BESOCCER -->
 <div id="page-explorer" style="display:none">
   <div class="exp-search-box">
     <div class="exp-search-input-wrap">
@@ -208,7 +213,6 @@ header b{font-size:21px} header b span{color:#00ff5a}
   <div id="expCountriesList"></div>
 </div>
 
-<!-- PAGE INFOS STYLE BESOCCER -->
 <div id="page-infos" style="display:none">
   <div class="news-tabs">
     <button class="on" onclick="changerCatInfos('ALL',this)">MIS EN AVANT</button>
@@ -232,10 +236,7 @@ header b{font-size:21px} header b span{color:#00ff5a}
 <div id="tab-infos" onclick="showTab('infos',this)">📰<br>Infos</div>
 </div>
 
-<!-- MODAL COMPÉTITIONS D'UN PAYS -->
 <div id="expCountryModal"></div>
-
-<!-- MODAL LECTURE ARTICLE -->
 <div id="newsModal"></div>
 
 <div id="vipScreen"><div class="vip-header"><div style="display:flex;align-items:center;gap:12px"><span style="cursor:pointer;font-size:22px;font-weight:bold;color:gold" onclick="fermerVIP()">←</span><b style="font-size:17px;color:gold">🤖 ROBOT BET MOS VIP</b></div><span id="vipTimerBadge" class="vip-badge-timer">⏱️ 60:00</span></div><div class="vip-sub"><span>Consigne : Double chance (Victoire ou Nul) • Expire après 1h</span><button onclick="lancerRobotVIP(true)" style="background:#242832;color:#00ff5a;border:1px solid #00ff5a;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:bold;cursor:pointer">↻ Actualiser</button></div><div id="vipContent"></div></div>
@@ -243,15 +244,16 @@ header b{font-size:21px} header b span{color:#00ff5a}
 <div id="pubVideo" style="display:none;position:fixed;inset:0;background:#000;z-index:100;text-align:center;padding-top:60px"><p style="font-size:11px;color:#888">PUBLICITÉ VIDÉO • BET MOS</p><div style="background:#111;margin:20px;padding:40px 10px;border-radius:15px"><div style="font-size:60px">▶️</div><p>🎬 Pub Vidéo en cours...</p><p style="color:#00ff5a;font-size:30px;font-weight:bold" id="comptePub">10</p></div><button onclick="annulerPub()" style="background:#333;color:#fff;border:none;padding:12px 25px;border-radius:20px">Fermer (pas de VIP)</button></div>
 
 <script>
-// Vide = même site, c'est normal
 const SERVER_URL = "";
 const PUB = "ca-app-pub-9371601562178408/1160620457";
 const DUREE_VIP_MS = 60 * 60 * 1000;
+const memApiCache = new Map();
 
 let all = [];
 let filtreActuel = 'ALL';
 let modeLive = false;
 let favs = lireJSON('favs', []);
+let pubActive = lirePubActive();
 let cur = null;
 let ongletActuel = 'matchs';
 let timerPub = null;
@@ -260,10 +262,13 @@ let matchCache = {};
 let vipCacheHtml = '';
 let dateActuelle = new Date().toISOString().slice(0, 10);
 let intervalLive = null;
+let liveCountTimer = null;
+let requeteDateSeq = 0;
 let articlesCache = [];
 let catInfosActuelle = 'ALL';
 let cotesMarketActuel = '1X2';
 let cotesPeriodeActuelle = 'FT';
+let ignoreNextPopstate = false;
 
 document.getElementById('datePicker').value = dateActuelle;
 
@@ -297,11 +302,53 @@ function ecrireJSON(cle, val) {
   } catch (e) {}
 }
 
-/* ====== COUCHE API-FOOTBALL CENTRALISÉE + CACHE ====== */
+function lirePubActive() {
+  try {
+    const raw = localStorage.getItem('pubActive');
+    return raw === null ? true : raw === 'true';
+  } catch (e) {
+    return true;
+  }
+}
+
+function majBoutonPub() {
+  const btn = document.getElementById('btnTogglePub');
+  if (!btn) return;
+  if (pubActive) {
+    btn.textContent = 'PUB : ON';
+    btn.classList.remove('off');
+  } else {
+    btn.textContent = 'PUB : OFF';
+    btn.classList.add('off');
+  }
+}
+
+function basculerPub() {
+  pubActive = !pubActive;
+  try {
+    localStorage.setItem('pubActive', String(pubActive));
+  } catch (e) {}
+  if (!pubActive && timerPub) {
+    clearInterval(timerPub);
+    timerPub = null;
+    document.getElementById('pubVideo').style.display = 'none';
+  }
+  majBoutonPub();
+  if (ongletActuel === 'matchs') afficher();
+}
+
+function retourHistoriqueSecurise() {
+  if (!history.state) return;
+  ignoreNextPopstate = true;
+  history.back();
+  setTimeout(() => { ignoreNextPopstate = false; }, 120);
+}
+
+/* ====== CACHE MÉMOIRE API-FOOTBALL ====== */
 function lireCacheAPI(cleCache) {
-  const obj = lireJSON(cleCache, null);
-  if (!obj || !obj.expireAt || Date.now() > obj.expireAt) {
-    try { localStorage.removeItem(cleCache); } catch (e) {}
+  const obj = memApiCache.get(cleCache);
+  if (!obj || Date.now() > obj.expireAt) {
+    memApiCache.delete(cleCache);
     return null;
   }
   return obj.data;
@@ -309,19 +356,22 @@ function lireCacheAPI(cleCache) {
 
 function ecrireCacheAPI(cleCache, data, cacheMs) {
   if (!cacheMs || cacheMs <= 0) return;
-  ecrireJSON(cleCache, { data, expireAt: Date.now() + cacheMs });
+  if (memApiCache.size >= 150) {
+    const oldestKey = memApiCache.keys().next().value;
+    memApiCache.delete(oldestKey);
+  }
+  memApiCache.set(cleCache, { data, expireAt: Date.now() + cacheMs });
 }
 
 async function apiFootball(endpoint, cacheMs = 0) {
   const cleanEndpoint = String(endpoint || '').replace(/^\/+/, '');
-  const cleCache = 'apifb_cache_' + cleanEndpoint;
+  const cleCache = 'apifb_' + cleanEndpoint;
 
   if (cacheMs > 0) {
     const cached = lireCacheAPI(cleCache);
     if (cached) return cached;
   }
 
-  // On appelle TON serveur proxy, avec TOUT l'endpoint en un seul paramètre
   const base = SERVER_URL.trim().replace(/\/+$/, '') || window.location.origin;
   const r = await fetch(`${base}/api/proxy?endpoint=` + encodeURIComponent(cleanEndpoint));
   if (!r.ok) throw new Error(`Erreur HTTP ${r.status}`);
@@ -389,12 +439,22 @@ function ouvrirEcranVIP() {
 
 function fermerVIP() {
   document.getElementById('vipScreen').style.display = 'none';
-  if (history.state && history.state.vipOpen) history.back();
+  if (history.state && history.state.vipOpen) retourHistoriqueSecurise();
+}
+
+function activerVipPourUneHeure() {
+  try { localStorage.setItem('vipExpireAt', String(Date.now() + DUREE_VIP_MS)); } catch (e) {}
+  demarrerChronoVIP();
+  ouvrirEcranVIP();
 }
 
 function clicBoutonVIP() {
   if (estVIPActif()) {
     ouvrirEcranVIP();
+    return;
+  }
+  if (!pubActive) {
+    activerVipPourUneHeure();
     return;
   }
   let sec = 10;
@@ -408,9 +468,7 @@ function clicBoutonVIP() {
       clearInterval(timerPub);
       timerPub = null;
       document.getElementById('pubVideo').style.display = 'none';
-      try { localStorage.setItem('vipExpireAt', String(Date.now() + DUREE_VIP_MS)); } catch (e) {}
-      demarrerChronoVIP();
-      ouvrirEcranVIP();
+      activerVipPourUneHeure();
     }
   }, 1000);
 }
@@ -424,6 +482,8 @@ function annulerPub() {
 
 history.replaceState({ page: 'matchs' }, '');
 window.addEventListener('popstate', () => {
+  if (ignoreNextPopstate) return;
+
   const ecm = document.getElementById('expCountryModal');
   const nm = document.getElementById('newsModal');
   const m = document.getElementById('modal');
@@ -441,17 +501,17 @@ window.addEventListener('popstate', () => {
 function fermerModal() {
   document.getElementById('modal').style.display = 'none';
   cur = null;
-  if (history.state && history.state.modal) history.back();
+  if (history.state && history.state.modal) retourHistoriqueSecurise();
 }
 
 function fermerNewsModal() {
   document.getElementById('newsModal').style.display = 'none';
-  if (history.state && history.state.newsModal) history.back();
+  if (history.state && history.state.newsModal) retourHistoriqueSecurise();
 }
 
 function fermerExpCountry() {
   document.getElementById('expCountryModal').style.display = 'none';
-  if (history.state && history.state.expCountry) history.back();
+  if (history.state && history.state.expCountry) retourHistoriqueSecurise();
 }
 
 function toggleFav(nom) {
@@ -504,7 +564,6 @@ function showTab(n, el, ret = false) {
   if (!ret && n !== 'matchs') history.pushState({ page: n }, '');
 }
 
-/* ====== MODULE EXPLORER BESOCCER STYLE ====== */
 const PAYS_EXPLORER = [
   { id: 'cd', code: 'RÉP', nom: 'Rép. Dém. du Congo', flag: '🇨🇩', featured: true, comps: [
     { nom: 'Ligue des Champions CAF', apiId: 12, desc: 'Compétition continentale CAF' },
@@ -679,7 +738,7 @@ async function chargerCompetitionExplorer(paysId, compIdx) {
           const h = f.teams.home;
           const a = f.teams.away;
           const sc = (f.goals.home != null && f.goals.away != null) ? `${f.goals.home} - ${f.goals.away}` : (f.fixture.date || '').slice(11, 16);
-          html += `<div class="match" style="cursor:default"><div class="team"><img src="${escapeHtml(h.logo)}" onerror="this.style.display='none'"> <span class="t-name">${escapeHtml(h.name)}</span></div><div class="score">${escapeHtml(sc)}</div><div class="team right"><span class="t-name">${escapeHtml(a.name)}</span> <img src="${escapeHtml(a.logo)}" onerror="this.style.display='none'"></div></div>`;
+          html += `<div class="match" style="cursor:default"><div class="team"><img src="${escapeHtml(h.logo)}" loading="lazy" onerror="this.style.display='none'"> <span class="t-name">${escapeHtml(h.name)}</span></div><div class="score">${escapeHtml(sc)}</div><div class="team right"><span class="t-name">${escapeHtml(a.name)}</span> <img src="${escapeHtml(a.logo)}" loading="lazy" onerror="this.style.display='none'"></div></div>`;
         });
       } else {
         html += `<p style="font-size:12px;color:#888;margin-bottom:10px">Aucun match le ${escapeHtml(dateActuelle)} pour cette compétition.</p>`;
@@ -701,9 +760,7 @@ async function chargerCompetitionExplorer(paysId, compIdx) {
   html += `</div>`;
   box.innerHTML = html;
 }
-/* ====== FIN MODULE EXPLORER ====== */
 
-/* ====== MODULE ACTUALITÉS BESOCCER STYLE ====== */
 function toggleNewsSearch() {
   const w = document.getElementById('newsSearchWrap');
   w.style.display = w.style.display === 'block' ? 'none' : 'block';
@@ -805,7 +862,7 @@ function afficherInfos() {
   let html = `
     <div class="news-hero" onclick="ouvrirArticle('${escapeJsArg(hero.id)}')">
       <div class="news-hero-img-wrap">
-        <img src="${escapeHtml(hero.img || fallbackImg)}" onerror="this.src='${fallbackImg}'">
+        <img src="${escapeHtml(hero.img || fallbackImg)}" loading="lazy" onerror="this.src='${fallbackImg}'">
         <span class="news-badge-cat">${escapeHtml(hero.tag)}</span>
       </div>
       <div class="news-hero-body">
@@ -823,7 +880,7 @@ function afficherInfos() {
   autres.forEach((a) => {
     html += `
       <div class="news-item" onclick="ouvrirArticle('${escapeJsArg(a.id)}')">
-        <img class="news-thumb" src="${escapeHtml(a.img || fallbackImg)}" onerror="this.src='${fallbackImg}'">
+        <img class="news-thumb" src="${escapeHtml(a.img || fallbackImg)}" loading="lazy" onerror="this.src='${fallbackImg}'">
         <div class="news-item-info">
           <div class="news-item-title">${escapeHtml(a.titre)}</div>
           <div class="news-item-time">${escapeHtml(tempsEcoule(a.date))} • ${escapeHtml(a.tag)}</div>
@@ -860,7 +917,6 @@ function ouvrirArticle(id) {
   nm.style.display = 'block';
   history.pushState({ newsModal: true }, '');
 }
-/* ====== FIN MODULE ACTUALITÉS ====== */
 
 function goDate(off, el) {
   modeLive = false;
@@ -990,13 +1046,13 @@ function afficher() {
     h += `<div class="league"><h3>${escapeHtml(drapeau(gr.pays))} ${escapeHtml(gr.league.toUpperCase())} • ${escapeHtml(gr.pays.toUpperCase())} • ${gr.ms.length} MATCHS</h3>`;
     gr.ms.forEach((m) => {
       c++;
-      if (c === 15) {
+      if (pubActive && c === 15) {
         h += `<div style="background:#fff;color:#000;border-radius:10px;padding:15px;text-align:center;margin-bottom:8px"><div style="font-size:10px;color:#888">PUBLICITÉ</div><div style="background:#00ff5a;padding:12px;border-radius:8px;font-weight:bold">📢 PUB BET MOS<br><small>${escapeHtml(PUB)}</small></div></div>`;
       }
       const timeHtml = m.live
         ? `<div class="live">● LIVE ${escapeHtml(m.time)}</div>`
         : `<div class="time">${escapeHtml(m.time)}</div>`;
-      h += `<div class="match" onclick="ouvrir('${escapeJsArg(m.id)}')"><div class="team"><img src="${escapeHtml(m.badgeH)}" onerror="this.style.display='none'"> <span class="t-name">${escapeHtml(m.home)}</span></div><div><div class="score">${escapeHtml(m.score)}</div>${timeHtml}</div><div class="team right"><span class="t-name">${escapeHtml(m.away)}</span> <img src="${escapeHtml(m.badgeA)}" onerror="this.style.display='none'"></div></div>`;
+      h += `<div class="match" onclick="ouvrir('${escapeJsArg(m.id)}')"><div class="team"><img src="${escapeHtml(m.badgeH)}" loading="lazy" onerror="this.style.display='none'"> <span class="t-name">${escapeHtml(m.home)}</span></div><div><div class="score">${escapeHtml(m.score)}</div>${timeHtml}</div><div class="team right"><span class="t-name">${escapeHtml(m.away)}</span> <img src="${escapeHtml(m.badgeA)}" loading="lazy" onerror="this.style.display='none'"></div></div>`;
     });
     h += '</div>';
   });
@@ -1005,17 +1061,28 @@ function afficher() {
   filtrer();
 }
 
+async function rafraichirCompteurLive() {
+  try {
+    const dl = await apiFootball('fixtures?live=all', 60 * 1000);
+    const el = document.getElementById('liveCount');
+    if (el) el.innerText = (dl?.response || []).length;
+  } catch (e) {}
+}
+
 async function chargerParDate(ds) {
+  const seq = ++requeteDateSeq;
   document.getElementById('list').innerHTML = `<div class="loader">⚽ Chargement des matchs du ${escapeHtml(ds)}...</div>`;
   try {
     const data = await apiFootball('fixtures?date=' + encodeURIComponent(ds), 5 * 60 * 1000);
+    if (seq !== requeteDateSeq) return;
     all = mapperFixturesAPI(data?.response, ds);
     afficher();
-    try {
-      const dl = await apiFootball('fixtures?live=all', 60 * 1000);
-      document.getElementById('liveCount').innerText = (dl?.response || []).length;
-    } catch (e) {}
+    clearTimeout(liveCountTimer);
+    liveCountTimer = setTimeout(() => {
+      if (seq === requeteDateSeq) rafraichirCompteurLive();
+    }, 350);
   } catch (e) {
+    if (seq !== requeteDateSeq) return;
     document.getElementById('list').innerHTML = `<div class="card">Chargement impossible : ${escapeHtml(e.message)}</div>`;
   }
 }
@@ -1084,15 +1151,16 @@ async function lancerRobotVIP(forcer = false) {
         }
         const pct = matchCache[m.id].predictions?.response?.[0]?.predictions?.percent || {};
         const ph = parseInt(pct.home, 10) || 0;
+        const pd = parseInt(pct.draw, 10) || 0;
         const pa = parseInt(pct.away, 10) || 0;
-        const code = pa > ph ? 'X2' : '1X';
+        const code = (pa + pd) > (ph + pd) ? 'X2' : '1X';
         const termine = ['FT', 'AET', 'PEN'].includes(m.statusShort);
         let classe = 'vip-check-wait';
         let symbole = '';
         if (termine && m.goalsHome != null && m.goalsAway != null) {
           const ok = (code === '1X' && m.goalsHome >= m.goalsAway) || (code === 'X2' && m.goalsAway >= m.goalsHome);
           classe = ok ? 'vip-check-win' : 'vip-check-loss';
-          symbole = '✓';
+          symbole = ok ? '✓' : '✗';
         }
         return {
           home: m.home,
@@ -1122,7 +1190,7 @@ async function lancerRobotVIP(forcer = false) {
         </div>
         <div class="vip-card-2">
           <span class="vip-pick-text">Double chance : ${escapeHtml(formaterConsigneDoubleChance(m))}</span>
-          <div class="vip-check-box ${m.classe}">${symbole}</div>
+          <div class="vip-check-box ${m.classe}">${escapeHtml(m.symbole)}</div>
         </div>
       </div>`).join('');
     box.innerHTML = vipCacheHtml;
@@ -1214,7 +1282,6 @@ async function renderCompos(box) {
   }
 }
 
-/* ====== MODULE COTES FAÇON BESOCCER + SUIVI BOOKMAKER 6 ====== */
 const COTES_MARKETS = [
   { id: '1X2', label: '1X2', cols: ['1', 'X', '2'] },
   { id: 'OU', label: 'PLUS/MOINS', cols: ['+2.5', '-2.5', '+1.5'] },
@@ -1237,50 +1304,16 @@ function comparerVariation(nouvelle, ancienne) {
   return 'flat';
 }
 
-function cotesBookmaker6(oddsData) {
-  if (!cur?.id || !oddsData) return null;
-  let book = oddsData?.response?.[0]?.bookmakers?.find((b) => Number(b.id) === 6 || (b.name || '').toLowerCase().includes('bwin'));
-  if (!book) book = oddsData?.response?.[0]?.bookmakers?.[0];
-  if (!book) return null;
-
-  const bet = (book.bets || []).find((b) => String(b.id) === '1' || /match winner|1x2/i.test(b.name || ''));
-  const vals = bet?.values || [];
-  const c1 = vals.find((v) => v.value === 'Home')?.odd ?? null;
-  const cX = vals.find((v) => v.value === 'Draw')?.odd ?? null;
-  const c2 = vals.find((v) => v.value === 'Away')?.odd ?? null;
-
-  if (c1 == null && cX == null && c2 == null) return null;
-
-  const cle = 'odds_bm6_' + cur.id;
-  const anciennes = lireJSON(cle, null);
-
-  const resultat = [
-    { val: c1 != null ? Number(c1).toFixed(2) : '-', tr: comparerVariation(c1, anciennes?.[0]) },
-    { val: cX != null ? Number(cX).toFixed(2) : '-', tr: comparerVariation(cX, anciennes?.[1]) },
-    { val: c2 != null ? Number(c2).toFixed(2) : '-', tr: comparerVariation(c2, anciennes?.[2]) }
-  ];
-
-  ecrireJSON(cle, [c1, cX, c2]);
-
-  return {
-    bookName: book.name || 'Bookmaker #6',
-    cells: resultat
-  };
-}
-
 function suivreLigneBookmaker(bookKey, rawVals) {
   if (!cur?.id) {
     return rawVals.map((v) => ({ val: v != null && v !== '' && Number.isFinite(parseFloat(v)) ? Number(v).toFixed(2) : '-', tr: 'flat' }));
   }
-
   const cle = `odds_${bookKey}_${cur.id}`;
   const anciennes = lireJSON(cle, null);
-
   const cells = rawVals.map((v, idx) => {
     const valFmt = (v != null && v !== '' && Number.isFinite(parseFloat(v))) ? Number(v).toFixed(2) : '-';
     return { val: valFmt, tr: comparerVariation(v, anciennes?.[idx]) };
   });
-
   ecrireJSON(cle, rawVals);
   return cells;
 }
@@ -1305,29 +1338,30 @@ function extraireCotesBookmakers(oddsData, marketId, periodId) {
   const books = oddsData?.response?.[0]?.bookmakers || [];
 
   let lignes = [];
+  let sourceLabel = 'Estimation indicative (marché/période hors flux direct)';
+
   if (books.length && marketId === '1X2' && periodId === 'FT') {
-    const bm6 = cotesBookmaker6(oddsData);
-    books.slice(0, 6).forEach((b) => {
-      const nom = b.name || 'Bookmaker #6';
-      if (bm6 && (Number(b.id) === 6 || nom === bm6.bookName)) {
-        lignes.push({ book: nom, cells: bm6.cells });
-        return;
-      }
-      const bet1x2 = (b.bets || []).find((x) => String(x.id) === '1' || /match winner|1x2/i.test(x.name || '')) || b.bets?.[0];
+    const bm6 = books.find((b) => Number(b.id) === 6 || (b.name || '').toLowerCase().includes('bwin')) || books[0];
+    if (bm6) {
+      const nom = bm6.name || 'Bookmaker #6';
+      const bet1x2 = (bm6.bets || []).find((x) => String(x.id) === '1' || /match winner|1x2/i.test(x.name || '')) || bm6.bets?.[0];
       const vals = bet1x2?.values || [];
       const hVal = vals.find((v) => v.value === 'Home')?.odd ?? vals[0]?.odd ?? null;
       const dVal = vals.find((v) => v.value === 'Draw')?.odd ?? vals[1]?.odd ?? null;
       const aVal = vals.find((v) => v.value === 'Away')?.odd ?? vals[2]?.odd ?? null;
-      const key = nom.toLowerCase().replace(/[^a-z0-9]/g, '');
-      lignes.push({
-        book: nom,
-        cells: suivreLigneBookmaker(key, [hVal, dVal, aVal])
-      });
-    });
+      if (hVal != null || dVal != null || aVal != null) {
+        const key = 'bm6_' + nom.toLowerCase().replace(/[^a-z0-9]/g, '');
+        lignes.push({
+          book: nom,
+          cells: suivreLigneBookmaker(key, [hVal, dVal, aVal])
+        });
+        sourceLabel = `Source API : ${nom} (1X2 • Temps réglementaire)`;
+      }
+    }
   }
 
   if (!lignes.length) {
-    const baseBooks = ['Bookmaker #6', 'MELBET', 'BETWAY'];
+    const baseBooks = ['Référence A', 'Référence B', 'Référence C'];
     const baseSets = {
       '1X2': [
         ['4.12', '4.12', '1.89'],
@@ -1362,14 +1396,14 @@ function extraireCotesBookmakers(oddsData, marketId, periodId) {
     });
   }
 
-  return { cols: mkt.cols, rows: lignes };
+  return { cols: mkt.cols, rows: lignes, sourceLabel };
 }
 
 async function renderCotes(box) {
   let oddsData = null;
   try { oddsData = await getDetail('odds'); } catch (e) {}
 
-  const { cols, rows } = extraireCotesBookmakers(oddsData, cotesMarketActuel, cotesPeriodeActuelle);
+  const { cols, rows, sourceLabel } = extraireCotesBookmakers(oddsData, cotesMarketActuel, cotesPeriodeActuelle);
 
   box.innerHTML = `
     <div class="odds-wrap">
@@ -1397,13 +1431,13 @@ async function renderCotes(box) {
             ${rows.map((r) => `
               <tr>
                 <td>${badgeBookmaker(r.book)}</td>
-                ${r.cells.map((cell) => `<td>${cellculeCoteTrend(cell.val, cell.tr)}</td>`).join('')}
+                ${r.cells.map((cell) => `<td>${celluleCoteTrend(cell.val, cell.tr)}</td>`).join('')}
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
-      <div class="odds-note">Bookmaker #6 • Marché : ${escapeHtml(cotesMarketActuel)} • ${escapeHtml(COTES_PERIODS.find((p) => p.id === cotesPeriodeActuelle)?.label || '')} • Variations comparées à la dernière consultation</div>
+      <div class="odds-note">${escapeHtml(sourceLabel)} • Variations comparées à la dernière consultation</div>
     </div>
   `;
 }
@@ -1417,7 +1451,6 @@ function changerPeriodeCotes(perId) {
   cotesPeriodeActuelle = perId;
   renderCotes(document.getElementById('matchContent'));
 }
-/* ====== FIN MODULE COTES ====== */
 
 async function renderClassementMatch(box) {
   try {
@@ -1430,6 +1463,7 @@ async function renderClassementMatch(box) {
   }
 }
 
+majBoutonPub();
 chargerParDate(dateActuelle);
 if (estVIPActif()) demarrerChronoVIP();
 </script>
