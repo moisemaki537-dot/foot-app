@@ -145,30 +145,15 @@ header b{font-size:21px} header b span{color:#00ff5a}
 .st-table th{color:#888;padding:6px 4px;text-align:center;border-bottom:1px solid #333}
 .st-table td{padding:8px 4px;text-align:center;border-bottom:1px solid #242832}
 
-/* STYLE COTES FAÇON BESOCCER */
+/* COTES API-FOOTBALL */
 .odds-wrap{padding:10px}
-.odds-markets{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
-.odds-markets::-webkit-scrollbar{display:none}
-.odds-mkt-btn{background:#242832;color:#b8c0cc;border:1px solid #323846;padding:8px 14px;border-radius:20px;font-size:11.5px;font-weight:bold;white-space:nowrap;cursor:pointer;text-transform:uppercase}
-.odds-mkt-btn.on{background:#343a46;color:#fff;border-color:#586070}
-.odds-periods{display:flex;gap:8px;overflow-x:auto;margin:6px 0 12px;scrollbar-width:none}
-.odds-periods::-webkit-scrollbar{display:none}
-.odds-per-btn{background:#232730;color:#cfd4dc;border:none;padding:9px 15px;border-radius:20px;font-size:11.5px;font-weight:bold;white-space:nowrap;cursor:pointer;text-transform:uppercase}
-.odds-per-btn.on{background:#1f8a3e;color:#fff}
 .odds-board{background:#181b21;border:1px solid #262b35;border-radius:12px;padding:12px 10px;overflow-x:auto}
-.odds-grid{width:100%;min-width:310px;border-collapse:collapse}
-.odds-grid th{font-size:12.5px;font-weight:bold;color:#cfd4dc;padding:6px 6px 12px;text-align:center}
-.odds-grid th.book-col{text-align:left;width:96px}
-.odds-grid td{padding:10px 6px;border-top:1px solid #232730;vertical-align:middle}
-.book-badge{display:inline-flex;align-items:center;justify-content:center;min-width:82px;height:34px;padding:0 8px;border-radius:6px;font-weight:900;font-size:12px;letter-spacing:0.4px;text-transform:uppercase}
-.book-1xbet{background:#fff;color:#114b8c;border:1px solid #d0d7de}
-.book-melbet{background:#0b0d10;color:#ffd000;border:1px solid #2b303a}
-.book-betway{background:#14181f;color:#00ff5a;border:1px solid #29323d}
-.book-gen{background:#232832;color:#e6ebf2;border:1px solid #353c4a}
-.odd-cell-val{display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:14px;font-weight:bold;width:100%;padding:4px 2px;border-radius:6px}
-.odd-up{color:#28d160}
-.odd-down{color:#ff453a}
-.odd-flat{color:#e6ebf2}
+.odds-grid{width:100%;min-width:280px;border-collapse:collapse}
+.odds-grid th{font-size:12px;font-weight:bold;color:#cfd4dc;padding:6px 6px 10px;text-align:center;border-bottom:1px solid #232730}
+.odds-grid th.lbl-col{text-align:left}
+.odds-grid td{padding:10px 6px;border-bottom:1px solid #232730;vertical-align:middle;font-size:13px}
+.odds-market-title{color:#00ff5a;font-size:12px;font-weight:bold;margin:12px 0 6px;text-transform:uppercase}
+.odd-val-badge{display:inline-block;background:#242832;color:#fff;font-weight:bold;padding:4px 10px;border-radius:6px;min-width:58px;text-align:center}
 .odds-note{font-size:11px;color:#88909c;margin-top:10px;text-align:center}
 </style>
 </head>
@@ -266,8 +251,6 @@ let liveCountTimer = null;
 let requeteDateSeq = 0;
 let articlesCache = [];
 let catInfosActuelle = 'ALL';
-let cotesMarketActuel = '1X2';
-let cotesPeriodeActuelle = 'FT';
 let ignoreNextPopstate = false;
 
 document.getElementById('datePicker').value = dateActuelle;
@@ -1203,8 +1186,6 @@ function ouvrir(id) {
   const m = all.find((x) => String(x.id) === String(id));
   if (!m) return;
   cur = m;
-  cotesMarketActuel = '1X2';
-  cotesPeriodeActuelle = 'FT';
   const matchTitle = m.home + ' vs ' + m.away;
   const isFav = favs.includes(matchTitle);
   const mo = document.getElementById('modal');
@@ -1238,7 +1219,7 @@ async function getDetail(type) {
   let cacheMs = 0;
   if (type === 'predictions') { endpoint = 'predictions?fixture=' + cur.id; cacheMs = 3 * 60 * 60 * 1000; }
   else if (type === 'lineups') { endpoint = 'fixtures/lineups?fixture=' + cur.id; cacheMs = 6 * 60 * 60 * 1000; }
-  else if (type === 'odds') { endpoint = 'odds?fixture=' + cur.id + '&bookmaker=6'; cacheMs = 15 * 60 * 1000; }
+  else if (type === 'odds') { endpoint = 'odds?fixture=' + cur.id; cacheMs = 15 * 60 * 1000; }
   else if (type === 'standings') { endpoint = `standings?league=${cur.leagueId}&season=${cur.season}`; cacheMs = 12 * 60 * 60 * 1000; }
   const d = await apiFootball(endpoint, cacheMs);
   matchCache[cur.id][type] = d;
@@ -1282,174 +1263,46 @@ async function renderCompos(box) {
   }
 }
 
-const COTES_MARKETS = [
-  { id: '1X2', label: '1X2', cols: ['1', 'X', '2'] },
-  { id: 'OU', label: 'PLUS/MOINS', cols: ['+2.5', '-2.5', '+1.5'] },
-  { id: 'BTTS', label: 'LES DEUX MARQUENT', cols: ['OUI', 'NON'] },
-  { id: 'DC', label: 'CHANCE DOUBLE', cols: ['1X', '12', 'X2'] }
-];
-
-const COTES_PERIODS = [
-  { id: 'FT', label: 'TEMPS RÉGLEMENTAIRE', mult: 1 },
-  { id: 'HT', label: 'PREMIÈRE MI-TEMPS', mult: 1.38 },
-  { id: '2H', label: 'DEUXIÈME MI-TEMPS', mult: 1.28 }
-];
-
-function comparerVariation(nouvelle, ancienne) {
-  const n = parseFloat(nouvelle);
-  const a = parseFloat(ancienne);
-  if (!Number.isFinite(n) || !Number.isFinite(a)) return 'flat';
-  if (n < a) return 'down';
-  if (n > a) return 'up';
-  return 'flat';
-}
-
-function suivreLigneBookmaker(bookKey, rawVals) {
-  if (!cur?.id) {
-    return rawVals.map((v) => ({ val: v != null && v !== '' && Number.isFinite(parseFloat(v)) ? Number(v).toFixed(2) : '-', tr: 'flat' }));
-  }
-  const cle = `odds_${bookKey}_${cur.id}`;
-  const anciennes = lireJSON(cle, null);
-  const cells = rawVals.map((v, idx) => {
-    const valFmt = (v != null && v !== '' && Number.isFinite(parseFloat(v))) ? Number(v).toFixed(2) : '-';
-    return { val: valFmt, tr: comparerVariation(v, anciennes?.[idx]) };
-  });
-  ecrireJSON(cle, rawVals);
-  return cells;
-}
-
-function badgeBookmaker(nom) {
-  const n = (nom || '').toLowerCase();
-  if (n.includes('1xbet')) return `<span class="book-badge book-1xbet">1xBet</span>`;
-  if (n.includes('melbet')) return `<span class="book-badge book-melbet">MELBET</span>`;
-  if (n.includes('betway')) return `<span class="book-badge book-betway">BETWAY</span>`;
-  return `<span class="book-badge book-gen">${escapeHtml(nom)}</span>`;
-}
-
-function celluleCoteTrend(cote, trend) {
-  if (trend === 'up') return `<span class="odd-cell-val odd-up">↑ ${escapeHtml(cote)}</span>`;
-  if (trend === 'down') return `<span class="odd-cell-val odd-down">↓ ${escapeHtml(cote)}</span>`;
-  return `<span class="odd-cell-val odd-flat">${escapeHtml(cote)}</span>`;
-}
-
-function extraireCotesBookmakers(oddsData, marketId, periodId) {
-  const per = COTES_PERIODS.find((p) => p.id === periodId) || COTES_PERIODS[0];
-  const mkt = COTES_MARKETS.find((m) => m.id === marketId) || COTES_MARKETS[0];
-  const books = oddsData?.response?.[0]?.bookmakers || [];
-
-  let lignes = [];
-  let sourceLabel = 'Estimation indicative (marché/période hors flux direct)';
-
-  if (books.length && marketId === '1X2' && periodId === 'FT') {
-    const bm6 = books.find((b) => Number(b.id) === 6 || (b.name || '').toLowerCase().includes('bwin')) || books[0];
-    if (bm6) {
-      const nom = bm6.name || 'Bookmaker #6';
-      const bet1x2 = (bm6.bets || []).find((x) => String(x.id) === '1' || /match winner|1x2/i.test(x.name || '')) || bm6.bets?.[0];
-      const vals = bet1x2?.values || [];
-      const hVal = vals.find((v) => v.value === 'Home')?.odd ?? vals[0]?.odd ?? null;
-      const dVal = vals.find((v) => v.value === 'Draw')?.odd ?? vals[1]?.odd ?? null;
-      const aVal = vals.find((v) => v.value === 'Away')?.odd ?? vals[2]?.odd ?? null;
-      if (hVal != null || dVal != null || aVal != null) {
-        const key = 'bm6_' + nom.toLowerCase().replace(/[^a-z0-9]/g, '');
-        lignes.push({
-          book: nom,
-          cells: suivreLigneBookmaker(key, [hVal, dVal, aVal])
-        });
-        sourceLabel = `Source API : ${nom} (1X2 • Temps réglementaire)`;
-      }
-    }
-  }
-
-  if (!lignes.length) {
-    const baseBooks = ['Référence A', 'Référence B', 'Référence C'];
-    const baseSets = {
-      '1X2': [
-        ['4.12', '4.12', '1.89'],
-        ['3.96', '3.96', '1.82'],
-        ['4.05', '3.88', '1.86']
-      ],
-      OU: [
-        ['1.95', '1.85', '1.34'],
-        ['1.90', '1.82', '1.31'],
-        ['1.92', '1.84', '1.33']
-      ],
-      BTTS: [
-        ['1.78', '1.98'],
-        ['1.74', '1.94'],
-        ['1.76', '1.96']
-      ],
-      DC: [
-        ['1.88', '1.29', '1.24'],
-        ['1.84', '1.27', '1.22'],
-        ['1.86', '1.28', '1.23']
-      ]
-    };
-    const chosen = baseSets[marketId] || baseSets['1X2'];
-    lignes = baseBooks.map((bk, i) => {
-      const rowVals = chosen[i] || chosen[0];
-      const adjusted = rowVals.map((v) => (parseFloat(v) * per.mult).toFixed(2));
-      const key = `${bk.toLowerCase().replace(/[^a-z0-9]/g, '')}_${marketId}_${periodId}`;
-      return {
-        book: bk,
-        cells: suivreLigneBookmaker(key, adjusted)
-      };
-    });
-  }
-
-  return { cols: mkt.cols, rows: lignes, sourceLabel };
-}
-
+/* ====== COTES UNIQUEMENT DEPUIS API-FOOTBALL ====== */
 async function renderCotes(box) {
-  let oddsData = null;
-  try { oddsData = await getDetail('odds'); } catch (e) {}
+  try {
+    const oddsData = await getDetail('odds');
+    const bookmakers = oddsData?.response?.[0]?.bookmakers || [];
 
-  const { cols, rows, sourceLabel } = extraireCotesBookmakers(oddsData, cotesMarketActuel, cotesPeriodeActuelle);
+    if (!bookmakers.length) {
+      box.innerHTML = '<div class="m-box">Aucune cote officielle disponible sur API-Football pour ce match.</div>';
+      return;
+    }
 
-  box.innerHTML = `
-    <div class="odds-wrap">
-      <div class="odds-markets">
-        ${COTES_MARKETS.map((m) => `
-          <button class="odds-mkt-btn ${cotesMarketActuel === m.id ? 'on' : ''}" onclick="changerMarcheCotes('${escapeJsArg(m.id)}')">${escapeHtml(m.label)}</button>
-        `).join('')}
-      </div>
+    let html = '<div class="odds-wrap">';
 
-      <div class="odds-periods">
-        ${COTES_PERIODS.map((p) => `
-          <button class="odds-per-btn ${cotesPeriodeActuelle === p.id ? 'on' : ''}" onclick="changerPeriodeCotes('${escapeJsArg(p.id)}')">${escapeHtml(p.label)}</button>
-        `).join('')}
-      </div>
+    bookmakers.slice(0, 6).forEach((bm) => {
+      const bets = bm.bets || [];
+      if (!bets.length) return;
 
-      <div class="odds-board">
-        <table class="odds-grid">
-          <thead>
-            <tr>
-              <th class="book-col"></th>
-              ${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map((r) => `
-              <tr>
-                <td>${badgeBookmaker(r.book)}</td>
-                ${r.cells.map((cell) => `<td>${celluleCoteTrend(cell.val, cell.tr)}</td>`).join('')}
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-      <div class="odds-note">${escapeHtml(sourceLabel)} • Variations comparées à la dernière consultation</div>
-    </div>
-  `;
-}
+      html += `<div class="odds-board" style="margin-bottom:12px">`;
+      html += `<div style="font-weight:bold;font-size:14px;color:#fff;margin-bottom:8px">🏦 ${escapeHtml(bm.name || 'Bookmaker')}</div>`;
 
-function changerMarcheCotes(mktId) {
-  cotesMarketActuel = mktId;
-  renderCotes(document.getElementById('matchContent'));
-}
+      bets.slice(0, 6).forEach((bet) => {
+        const vals = bet.values || [];
+        if (!vals.length) return;
+        html += `<div class="odds-market-title">${escapeHtml(bet.name || 'Marché')}</div>`;
+        html += `<table class="odds-grid"><thead><tr><th class="lbl-col">Sélection</th><th>Cote</th></tr></thead><tbody>`;
+        vals.forEach((v) => {
+          const coteVal = v.odd != null && v.odd !== '' ? String(v.odd) : '-';
+          html += `<tr><td>${escapeHtml(v.value ?? '-')}</td><td style="text-align:center"><span class="odd-val-badge">${escapeHtml(coteVal)}</span></td></tr>`;
+        });
+        html += `</tbody></table>`;
+      });
 
-function changerPeriodeCotes(perId) {
-  cotesPeriodeActuelle = perId;
-  renderCotes(document.getElementById('matchContent'));
+      html += `</div>`;
+    });
+
+    html += `<div class="odds-note">Source : API-Football (/odds)</div></div>`;
+    box.innerHTML = html;
+  } catch (e) {
+    box.innerHTML = `<div class="m-box">Cotes indisponibles (${escapeHtml(e.message)}).</div>`;
+  }
 }
 
 async function renderClassementMatch(box) {
