@@ -31,7 +31,7 @@ header b{font-size:21px} header b span{color:#00ff5a}
 .score{background:#000;padding:6px 10px;border-radius:6px;min-width:76px;text-align:center;font-weight:bold}
 .time{font-size:11px;color:#aaa;text-align:center}
 .live{color:#ff3b30;font-size:11px;font-weight:bold;text-align:center}
-.card{background:#1a1d24;margin:10px;padding:14px;border-radius:12px}
+.card{background:#1a1d24;margin:10px;padding:14px;border-radius:12px;line-height:1.45;font-size:13.5px}
 .btn{background:#00ff5a;border:none;padding:12px;border-radius:25px;font-weight:bold;width:100%;margin-top:10px;color:#000;cursor:pointer}
 .chip{display:inline-block;background:#242832;padding:8px 13px;border-radius:20px;font-size:12px;margin:4px;cursor:pointer;border:none;color:#fff}
 .chip.on{background:#00ff5a;color:#000;font-weight:bold}
@@ -144,6 +144,9 @@ header b{font-size:21px} header b span{color:#00ff5a}
 .st-table{width:100%;border-collapse:collapse;font-size:12px}
 .st-table th{color:#888;padding:6px 4px;text-align:center;border-bottom:1px solid #333}
 .st-table td{padding:8px 4px;text-align:center;border-bottom:1px solid #242832}
+.info-kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2c3038;font-size:13px}
+.info-kv span:first-child{color:#8e95a2}
+.info-kv span:last-child{font-weight:bold;text-align:right}
 
 /* COTES API-FOOTBALL */
 .odds-wrap{padding:10px}
@@ -234,7 +237,17 @@ const PUB = "ca-app-pub-9371601562178408/1160620457";
 const DUREE_VIP_MS = 60 * 60 * 1000;
 const memApiCache = new Map();
 
+function getDateLocale(offsetJours = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetJours);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 let all = [];
+let todayCache = [];
 let filtreActuel = 'ALL';
 let modeLive = false;
 let favs = lireJSON('favs', []);
@@ -245,7 +258,7 @@ let timerPub = null;
 let intervalVIP = null;
 let matchCache = {};
 let vipCacheHtml = '';
-let dateActuelle = new Date().toISOString().slice(0, 10);
+let dateActuelle = getDateLocale(0);
 let intervalLive = null;
 let liveCountTimer = null;
 let requeteDateSeq = 0;
@@ -346,6 +359,13 @@ function ecrireCacheAPI(cleCache, data, cacheMs) {
   memApiCache.set(cleCache, { data, expireAt: Date.now() + cacheMs });
 }
 
+function extraireErreurAPI(result) {
+  if (!result || !result.errors) return '';
+  if (Array.isArray(result.errors)) return result.errors.join(' • ');
+  if (typeof result.errors === 'object') return Object.values(result.errors).join(' • ');
+  return String(result.errors);
+}
+
 async function apiFootball(endpoint, cacheMs = 0) {
   const cleanEndpoint = String(endpoint || '').replace(/^\/+/, '');
   const cleCache = 'apifb_' + cleanEndpoint;
@@ -360,7 +380,7 @@ async function apiFootball(endpoint, cacheMs = 0) {
   if (!r.ok) throw new Error(`Erreur HTTP ${r.status}`);
   const result = await r.json();
 
-  if (cacheMs > 0 && result && Array.isArray(result.response)) {
+  if (cacheMs > 0 && result && Array.isArray(result.response) && result.response.length > 0) {
     ecrireCacheAPI(cleCache, result, cacheMs);
   }
   return result;
@@ -724,7 +744,8 @@ async function chargerCompetitionExplorer(paysId, compIdx) {
           html += `<div class="match" style="cursor:default"><div class="team"><img src="${escapeHtml(h.logo)}" loading="lazy" onerror="this.style.display='none'"> <span class="t-name">${escapeHtml(h.name)}</span></div><div class="score">${escapeHtml(sc)}</div><div class="team right"><span class="t-name">${escapeHtml(a.name)}</span> <img src="${escapeHtml(a.logo)}" loading="lazy" onerror="this.style.display='none'"></div></div>`;
         });
       } else {
-        html += `<p style="font-size:12px;color:#888;margin-bottom:10px">Aucun match le ${escapeHtml(dateActuelle)} pour cette compétition.</p>`;
+        const err = extraireErreurAPI(dFix);
+        html += `<p style="font-size:12px;color:#888;margin-bottom:10px">${err ? escapeHtml(err) : 'Aucun match le ' + escapeHtml(dateActuelle) + ' pour cette compétition.'}</p>`;
       }
     } catch (e) {
       html += `<p style="font-size:12px;color:#ff453a;margin-bottom:10px">Matchs indisponibles (${escapeHtml(e.message)}).</p>`;
@@ -907,9 +928,7 @@ function goDate(off, el) {
   document.querySelectorAll('.top button').forEach((b) => b.classList.remove('on'));
   document.getElementById('calBtn').classList.remove('on');
   if (el) el.classList.add('on');
-  const d = new Date();
-  d.setDate(d.getDate() + off);
-  const ds = d.toISOString().slice(0, 10);
+  const ds = getDateLocale(off);
   document.getElementById('datePicker').value = ds;
   dateActuelle = ds;
   chargerParDate(ds);
@@ -974,9 +993,10 @@ function drapeau(p) {
 }
 
 function mapperFixturesAPI(items, dsFallback) {
+  const nonLive = new Set(['TBD', 'NS', 'FT', 'AET', 'PEN', 'PST', 'CANC', 'ABD', 'AWD', 'WO']);
   return (items || []).map((f) => {
     const st = f.fixture?.status?.short || 'NS';
-    const live = !['NS', 'FT', 'AET', 'PEN', 'PST', 'CANC', 'ABD', 'AWD', 'WO'].includes(st);
+    const live = !nonLive.has(st);
     const gh = f.goals?.home;
     const ga = f.goals?.away;
     const heure = (f.fixture?.date || '').slice(11, 16) || '--:--';
@@ -991,7 +1011,7 @@ function mapperFixturesAPI(items, dsFallback) {
       score: (gh != null && ga != null) ? `${gh} - ${ga}` : heure,
       heureExacte: heure,
       dateStr: (f.fixture?.date || '').slice(0, 10) || dsFallback,
-      time: live ? `${f.fixture.status.elapsed || ''}'` : (f.fixture?.status?.long || st),
+      time: live ? (st === 'HT' ? 'MT' : `${f.fixture.status.elapsed || ''}'`) : (f.fixture?.status?.long || st),
       statusShort: st,
       goalsHome: gh,
       goalsAway: ga,
@@ -1009,7 +1029,13 @@ function mapperFixturesAPI(items, dsFallback) {
   });
 }
 
-function afficher() {
+function majBadgeLiveDepuisListe(liste) {
+  const nb = (liste || []).filter((m) => m.live).length;
+  const el = document.getElementById('liveCount');
+  if (el) el.innerText = nb;
+}
+
+function afficher(messageVide = '') {
   const list = document.getElementById('list');
   let f = all.filter((m) => filtreActuel === 'ALL' || m.cat === filtreActuel);
   if (modeLive) f = f.filter((m) => m.live);
@@ -1040,26 +1066,46 @@ function afficher() {
     h += '</div>';
   });
 
-  list.innerHTML = h || `<div class="card">${modeLive ? 'Aucun match en direct.' : 'Aucun match pour cette date.'}</div>`;
+  const defautVide = modeLive ? 'Aucun match en direct.' : 'Aucun match pour cette date.';
+  list.innerHTML = h || `<div class="card">${escapeHtml(messageVide || defautVide)}</div>`;
   filtrer();
 }
 
 async function rafraichirCompteurLive() {
   try {
     const dl = await apiFootball('fixtures?live=all', 60 * 1000);
+    const liveApi = mapperFixturesAPI(dl?.response, getDateLocale(0));
+    const locauxLive = todayCache.filter((m) => m.live);
+    const fusion = new Map();
+    locauxLive.forEach((m) => fusion.set(m.id, m));
+    liveApi.forEach((m) => fusion.set(m.id, m));
     const el = document.getElementById('liveCount');
-    if (el) el.innerText = (dl?.response || []).length;
-  } catch (e) {}
+    if (el) el.innerText = fusion.size;
+  } catch (e) {
+    majBadgeLiveDepuisListe(todayCache);
+  }
 }
 
 async function chargerParDate(ds) {
   const seq = ++requeteDateSeq;
+  const estAujourdhui = ds === getDateLocale(0);
   document.getElementById('list').innerHTML = `<div class="loader">⚽ Chargement des matchs du ${escapeHtml(ds)}...</div>`;
   try {
     const data = await apiFootball('fixtures?date=' + encodeURIComponent(ds), 5 * 60 * 1000);
     if (seq !== requeteDateSeq) return;
-    all = mapperFixturesAPI(data?.response, ds);
-    afficher();
+    const mapped = mapperFixturesAPI(data?.response, ds);
+    all = mapped;
+    if (estAujourdhui) {
+      todayCache = mapped;
+      majBadgeLiveDepuisListe(todayCache);
+    }
+    const errApi = extraireErreurAPI(data);
+    const msgVide = (!mapped.length && errApi)
+      ? `API-Football : ${errApi}`
+      : (!mapped.length && !estAujourdhui)
+        ? `Aucun match retourné pour le ${ds} (le plan gratuit API-Football limite parfois l'accès aux matchs du jour).`
+        : '';
+    afficher(msgVide);
     clearTimeout(liveCountTimer);
     liveCountTimer = setTimeout(() => {
       if (seq === requeteDateSeq) rafraichirCompteurLive();
@@ -1070,28 +1116,35 @@ async function chargerParDate(ds) {
   }
 }
 
-async function chargerLive() {
-  document.getElementById('list').innerHTML = '<div class="loader">🔴 Chargement LIVE...</div>';
+async function chargerLive(silencieux = false) {
+  if (!silencieux) {
+    document.getElementById('list').innerHTML = '<div class="loader">🔴 Chargement LIVE...</div>';
+  }
+  const locauxLive = todayCache.filter((m) => m.live);
   try {
-    const data = await apiFootball('fixtures?live=all', 60 * 1000);
-    all = mapperFixturesAPI(data?.response, new Date().toISOString().slice(0, 10));
+    const data = await apiFootball('fixtures?live=all', 45 * 1000);
+    const liveApi = mapperFixturesAPI(data?.response, getDateLocale(0));
+    const fusion = new Map();
+    locauxLive.forEach((m) => fusion.set(m.id, m));
+    liveApi.forEach((m) => fusion.set(m.id, m));
+    all = Array.from(fusion.values());
     document.getElementById('liveCount').innerText = all.length;
     afficher();
   } catch (e) {
-    document.getElementById('list').innerHTML = `<div class="card">Erreur Live : ${escapeHtml(e.message)}</div>`;
+    if (locauxLive.length) {
+      all = locauxLive;
+      document.getElementById('liveCount').innerText = all.length;
+      afficher();
+    } else if (!silencieux) {
+      document.getElementById('list').innerHTML = `<div class="card">Erreur Live : ${escapeHtml(e.message)}</div>`;
+    }
   }
 }
 
 function startLive() {
   stopLive();
-  intervalLive = setInterval(async () => {
-    if (!modeLive) return;
-    try {
-      const data = await apiFootball('fixtures?live=all', 60 * 1000);
-      all = mapperFixturesAPI(data?.response, new Date().toISOString().slice(0, 10));
-      document.getElementById('liveCount').innerText = all.length;
-      afficher();
-    } catch (e) {}
+  intervalLive = setInterval(() => {
+    if (modeLive) chargerLive(true);
   }, 30000);
 }
 
@@ -1117,9 +1170,9 @@ async function lancerRobotVIP(forcer = false) {
   }
   box.innerHTML = '<div class="loader">🤖 Le robot calcule la double chance...</div>';
   try {
-    const sourceMatchs = all.length
-      ? all
-      : mapperFixturesAPI((await apiFootball('fixtures?date=' + encodeURIComponent(dateActuelle), 5 * 60 * 1000))?.response, dateActuelle);
+    const sourceMatchs = todayCache.length
+      ? todayCache
+      : (all.length ? all : mapperFixturesAPI((await apiFootball('fixtures?date=' + encodeURIComponent(dateActuelle), 5 * 60 * 1000))?.response, dateActuelle));
     const tries = [...sourceMatchs].sort((a, b) => ordre(a.league) - ordre(b.league)).slice(0, 12);
     if (!tries.length) {
       box.innerHTML = '<div class="card">Aucun match disponible aujourd’hui.</div>';
@@ -1183,7 +1236,7 @@ async function lancerRobotVIP(forcer = false) {
 }
 
 function ouvrir(id) {
-  const m = all.find((x) => String(x.id) === String(id));
+  const m = all.find((x) => String(x.id) === String(id)) || todayCache.find((x) => String(x.id) === String(id));
   if (!m) return;
   cur = m;
   const matchTitle = m.home + ' vs ' + m.away;
@@ -1220,7 +1273,11 @@ async function getDetail(type) {
   if (type === 'predictions') { endpoint = 'predictions?fixture=' + cur.id; cacheMs = 3 * 60 * 60 * 1000; }
   else if (type === 'lineups') { endpoint = 'fixtures/lineups?fixture=' + cur.id; cacheMs = 6 * 60 * 60 * 1000; }
   else if (type === 'odds') { endpoint = 'odds?fixture=' + cur.id; cacheMs = 15 * 60 * 1000; }
+  else if (type === 'odds_live') { endpoint = 'odds/live?fixture=' + cur.id; cacheMs = 60 * 1000; }
   else if (type === 'standings') { endpoint = `standings?league=${cur.leagueId}&season=${cur.season}`; cacheMs = 12 * 60 * 60 * 1000; }
+  else if (type === 'h2h') { endpoint = `fixtures/headtohead?h2h=${cur.homeId}-${cur.awayId}&last=5`; cacheMs = 6 * 60 * 60 * 1000; }
+  else if (type === 'stats_home') { endpoint = `teams/statistics?league=${cur.leagueId}&season=${cur.season}&team=${cur.homeId}`; cacheMs = 6 * 60 * 60 * 1000; }
+  else if (type === 'stats_away') { endpoint = `teams/statistics?league=${cur.leagueId}&season=${cur.season}&team=${cur.awayId}`; cacheMs = 6 * 60 * 60 * 1000; }
   const d = await apiFootball(endpoint, cacheMs);
   matchCache[cur.id][type] = d;
   return d;
@@ -1229,24 +1286,87 @@ async function getDetail(type) {
 async function renderAnalyse(box) {
   try {
     const p = (await getDetail('predictions'))?.response?.[0];
-    if (!p) throw new Error();
-    const ph = parseInt(p.predictions.percent.home, 10) || 33;
-    const pd = parseInt(p.predictions.percent.draw, 10) || 34;
-    const pa = parseInt(p.predictions.percent.away, 10) || 33;
-    box.innerHTML = `<div class="m-box"><h4>📊 PROBABILITÉ</h4><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison.form.home)}</span><span class="stat-label">FORME</span><span class="stat-val away">${escapeHtml(p.comparison.form.away)}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison.att.home)}</span><span class="stat-label">ATTAQUE</span><span class="stat-val away">${escapeHtml(p.comparison.att.away)}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison.def.home)}</span><span class="stat-label">DÉFENSE</span><span class="stat-val away">${escapeHtml(p.comparison.def.away)}</span></div><h4 style="margin-top:18px">PROBABILITÉS 1X2</h4><div style="display:flex;justify-content:space-between;font-weight:bold"><span style="color:#00ff5a">${ph}%</span><span>${pd}%</span><span style="color:#3897f0">${pa}%</span></div><div class="prob-bar"><div class="prob-h" style="width:${ph}%"></div><div class="prob-d" style="width:${pd}%"></div><div class="prob-a" style="width:${pa}%"></div></div></div><div class="m-box" style="border-left:4px solid #00ff5a"><h4>💡 CONSEIL</h4><p style="font-size:14px;font-weight:bold">${escapeHtml(p.predictions.advice || 'Double chance recommandée')}</p></div>`;
+    if (p && p.predictions) {
+      const ph = parseInt(p.predictions.percent?.home, 10) || 33;
+      const pd = parseInt(p.predictions.percent?.draw, 10) || 34;
+      const pa = parseInt(p.predictions.percent?.away, 10) || 33;
+      box.innerHTML = `<div class="m-box"><h4>📊 PROBABILITÉ</h4><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison?.form?.home || '-')}</span><span class="stat-label">FORME</span><span class="stat-val away">${escapeHtml(p.comparison?.form?.away || '-')}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison?.att?.home || '-')}</span><span class="stat-label">ATTAQUE</span><span class="stat-val away">${escapeHtml(p.comparison?.att?.away || '-')}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(p.comparison?.def?.home || '-')}</span><span class="stat-label">DÉFENSE</span><span class="stat-val away">${escapeHtml(p.comparison?.def?.away || '-')}</span></div><h4 style="margin-top:18px">PROBABILITÉS 1X2</h4><div style="display:flex;justify-content:space-between;font-weight:bold"><span style="color:#00ff5a">${ph}%</span><span>${pd}%</span><span style="color:#3897f0">${pa}%</span></div><div class="prob-bar"><div class="prob-h" style="width:${ph}%"></div><div class="prob-d" style="width:${pd}%"></div><div class="prob-a" style="width:${pa}%"></div></div></div><div class="m-box" style="border-left:4px solid #00ff5a"><h4>💡 CONSEIL</h4><p style="font-size:14px;font-weight:bold">${escapeHtml(p.predictions.advice || 'Double chance recommandée')}</p></div>`;
+      return;
+    }
+
+    // Repli : estimation via statistiques de saison si /predictions est vide pour cette compétition
+    const [shRes, saRes] = await Promise.all([
+      getDetail('stats_home').catch(() => null),
+      getDetail('stats_away').catch(() => null)
+    ]);
+    const sh = shRes?.response;
+    const sa = saRes?.response;
+
+    if (sh && sa && sh.fixtures && sa.fixtures) {
+      const hPlayed = Math.max(1, sh.fixtures.played?.total || 1);
+      const aPlayed = Math.max(1, sa.fixtures.played?.total || 1);
+      const hPts = ((sh.fixtures.wins?.total || 0) * 3 + (sh.fixtures.draws?.total || 0)) / hPlayed;
+      const aPts = ((sa.fixtures.wins?.total || 0) * 3 + (sa.fixtures.draws?.total || 0)) / aPlayed;
+      const totalStrength = Math.max(0.5, hPts + aPts + 1.1);
+      const ph = Math.max(15, Math.min(75, Math.round((hPts / totalStrength) * 100)));
+      const pa = Math.max(15, Math.min(75, Math.round((aPts / totalStrength) * 100)));
+      const pd = Math.max(10, 100 - ph - pa);
+      const conseil = ph >= pa ? `1X (${cur.home} ou Nul)` : `X2 (${cur.away} ou Nul)`;
+
+      box.innerHTML = `<div class="m-box"><h4>📊 ESTIMATION STATISTIQUE (${escapeHtml(cur.league)})</h4>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(sh.form?.slice(-5) || '-')}</span><span class="stat-label">FORME RÉCENTE</span><span class="stat-val away">${escapeHtml(sa.form?.slice(-5) || '-')}</span></div>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(sh.goals?.for?.average?.total || '0')}</span><span class="stat-label">BUTS MARQUÉS / MATCH</span><span class="stat-val away">${escapeHtml(sa.goals?.for?.average?.total || '0')}</span></div>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(sh.goals?.against?.average?.total || '0')}</span><span class="stat-label">BUTS ENCAISSÉS / MATCH</span><span class="stat-val away">${escapeHtml(sa.goals?.against?.average?.total || '0')}</span></div>
+        <h4 style="margin-top:18px">PROBABILITÉS ESTIMÉES 1X2</h4>
+        <div style="display:flex;justify-content:space-between;font-weight:bold"><span style="color:#00ff5a">${ph}%</span><span>${pd}%</span><span style="color:#3897f0">${pa}%</span></div>
+        <div class="prob-bar"><div class="prob-h" style="width:${ph}%"></div><div class="prob-d" style="width:${pd}%"></div><div class="prob-a" style="width:${pa}%"></div></div>
+      </div>
+      <div class="m-box" style="border-left:4px solid #00ff5a"><h4>💡 TENDANCE</h4><p style="font-size:14px;font-weight:bold">Double chance : ${escapeHtml(conseil)}</p></div>`;
+      return;
+    }
+
+    box.innerHTML = `<div class="m-box"><h4>ℹ️ ANALYSE DU MATCH</h4><p style="font-size:13px;color:#aaa">API-Football ne fournit pas de modèle prédictif avancé pour cette compétition (${escapeHtml(cur.league)}).</p></div>`;
   } catch (e) {
-    box.innerHTML = '<div class="m-box">Analyse indisponible.</div>';
+    box.innerHTML = `<div class="m-box">Analyse indisponible (${escapeHtml(e.message)}).</div>`;
   }
 }
 
 async function renderAvantMatch(box) {
   try {
-    const p = (await getDetail('predictions'))?.response?.[0];
-    if (!p) throw new Error();
-    const h = p.teams.home.league;
-    const a = p.teams.away.league;
-    const h2h = (p.h2h || []).slice(0, 5).map((m) => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2c3038;font-size:12px"><span style="color:#888">${escapeHtml((m.fixture.date || '').slice(0, 10))}</span><span>${escapeHtml(m.teams.home.name)} <b>${escapeHtml(m.goals.home)} - ${escapeHtml(m.goals.away)}</b> ${escapeHtml(m.teams.away.name)}</span></div>`).join('');
-    box.innerHTML = `<div class="m-box"><h4>📈 STATS (${escapeHtml(cur.league)})</h4><div class="stat-row"><span class="stat-val home">${escapeHtml(h.fixtures.wins.total)}</span><span class="stat-label">Victoires</span><span class="stat-val away">${escapeHtml(a.fixtures.wins.total)}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(h.fixtures.draws.total)}</span><span class="stat-label">Nuls</span><span class="stat-val away">${escapeHtml(a.fixtures.draws.total)}</span></div><div class="stat-row"><span class="stat-val home">${escapeHtml(h.fixtures.loses.total)}</span><span class="stat-label">Défaites</span><span class="stat-val away">${escapeHtml(a.fixtures.loses.total)}</span></div></div><div class="m-box"><h4>⚔️ CONFRONTATIONS (H2H)</h4>${h2h || '<div style="color:#888;font-size:12px">Aucune confrontation récente.</div>'}</div>`;
+    const p = (await getDetail('predictions').catch(() => null))?.response?.[0];
+    let hStats = p?.teams?.home?.league;
+    let aStats = p?.teams?.away?.league;
+    let h2hList = p?.h2h || [];
+
+    // Repli indépendant si /predictions est vide
+    if (!hStats || !aStats) {
+      const [shRes, saRes] = await Promise.all([
+        getDetail('stats_home').catch(() => null),
+        getDetail('stats_away').catch(() => null)
+      ]);
+      hStats = shRes?.response;
+      aStats = saRes?.response;
+    }
+
+    if (!h2hList.length && cur.homeId && cur.awayId) {
+      const h2hRes = await getDetail('h2h').catch(() => null);
+      h2hList = h2hRes?.response || [];
+    }
+
+    let html = '';
+    if (hStats?.fixtures && aStats?.fixtures) {
+      html += `<div class="m-box"><h4>📈 STATS (${escapeHtml(cur.league)})</h4>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(hStats.fixtures.played?.total ?? '-')}</span><span class="stat-label">Matchs joués</span><span class="stat-val away">${escapeHtml(aStats.fixtures.played?.total ?? '-')}</span></div>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(hStats.fixtures.wins?.total ?? '-')}</span><span class="stat-label">Victoires</span><span class="stat-val away">${escapeHtml(aStats.fixtures.wins?.total ?? '-')}</span></div>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(hStats.fixtures.draws?.total ?? '-')}</span><span class="stat-label">Nuls</span><span class="stat-val away">${escapeHtml(aStats.fixtures.draws?.total ?? '-')}</span></div>
+        <div class="stat-row"><span class="stat-val home">${escapeHtml(hStats.fixtures.loses?.total ?? '-')}</span><span class="stat-label">Défaites</span><span class="stat-val away">${escapeHtml(aStats.fixtures.loses?.total ?? '-')}</span></div>
+      </div>`;
+    }
+
+    const h2hHtml = h2hList.slice(0, 5).map((m) => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2c3038;font-size:12px"><span style="color:#888">${escapeHtml((m.fixture?.date || '').slice(0, 10))}</span><span>${escapeHtml(m.teams?.home?.name)} <b>${escapeHtml(m.goals?.home ?? '-')} - ${escapeHtml(m.goals?.away ?? '-')}</b> ${escapeHtml(m.teams?.away?.name)}</span></div>`).join('');
+    html += `<div class="m-box"><h4>⚔️ CONFRONTATIONS (H2H)</h4>${h2hHtml || '<div style="color:#888;font-size:12px">Aucune confrontation récente enregistrée.</div>'}</div>`;
+
+    box.innerHTML = html;
   } catch (e) {
     box.innerHTML = '<div class="m-box">Statistiques indisponibles.</div>';
   }
@@ -1256,8 +1376,20 @@ async function renderCompos(box) {
   try {
     const d = await getDetail('lineups');
     const lines = d?.response || [];
-    if (!lines.length) throw new Error();
-    box.innerHTML = lines.map((eq) => `<div class="m-box"><h4>${escapeHtml(eq.team.name)} (${escapeHtml(eq.formation || '')})</h4><div class="pitch"><div class="pitch-row">${(eq.startXI || []).map((item) => `<div class="player-node"><div class="player-num">${escapeHtml(item.player.number || '')}</div><div class="player-name">${escapeHtml(item.player.name)}</div></div>`).join('')}</div></div></div>`).join('');
+    if (lines.length) {
+      box.innerHTML = lines.map((eq) => `<div class="m-box"><h4>${escapeHtml(eq.team.name)} (${escapeHtml(eq.formation || '')})</h4><div class="pitch"><div class="pitch-row">${(eq.startXI || []).map((item) => `<div class="player-node"><div class="player-num">${escapeHtml(item.player.number || '')}</div><div class="player-name">${escapeHtml(item.player.name)}</div></div>`).join('')}</div></div></div>`).join('');
+      return;
+    }
+
+    // Repli : afficher la fiche technique du match si les compos ne sont pas publiées
+    box.innerHTML = `<div class="m-box"><h4>📋 FEUILLE DE MATCH</h4>
+      <p style="font-size:12.5px;color:#8e95a2;margin-bottom:10px">Compositions officielles non publiées par l'API pour cette rencontre.</p>
+      <div class="info-kv"><span>Compétition</span><span>${escapeHtml(cur.league)}</span></div>
+      <div class="info-kv"><span>Phase</span><span>${escapeHtml(cur.round || '-')}</span></div>
+      <div class="info-kv"><span>Stade</span><span>${escapeHtml(cur.venue || 'Non communiqué')}</span></div>
+      <div class="info-kv"><span>Ville</span><span>${escapeHtml(cur.city || '-')}</span></div>
+      <div class="info-kv"><span>Arbitre</span><span>${escapeHtml(cur.ref || 'Non communiqué')}</span></div>
+    </div>`;
   } catch (e) {
     box.innerHTML = '<div class="m-box">Compositions indisponibles.</div>';
   }
@@ -1266,11 +1398,35 @@ async function renderCompos(box) {
 /* ====== COTES UNIQUEMENT DEPUIS API-FOOTBALL ====== */
 async function renderCotes(box) {
   try {
-    const oddsData = await getDetail('odds');
-    const bookmakers = oddsData?.response?.[0]?.bookmakers || [];
+    let oddsData = await getDetail('odds').catch(() => null);
+    let bookmakers = oddsData?.response?.[0]?.bookmakers || [];
+    let sourceLabel = 'API-Football (/odds)';
+
+    // Si pas de cotes pré-match, tenter /odds/live si le match est en direct
+    if (!bookmakers.length && cur.live) {
+      const liveOdds = await getDetail('odds_live').catch(() => null);
+      const liveMarkets = liveOdds?.response?.[0]?.odds || [];
+      if (liveMarkets.length) {
+        let html = '<div class="odds-wrap"><div class="odds-board">';
+        html += `<div style="font-weight:bold;font-size:14px;color:#fff;margin-bottom:8px">🔴 Cotes En Direct</div>`;
+        liveMarkets.slice(0, 8).forEach((mkt) => {
+          const vals = mkt.values || [];
+          if (!vals.length) return;
+          html += `<div class="odds-market-title">${escapeHtml(mkt.name || 'Marché')}</div>`;
+          html += `<table class="odds-grid"><thead><tr><th class="lbl-col">Sélection</th><th>Cote</th></tr></thead><tbody>`;
+          vals.forEach((v) => {
+            html += `<tr><td>${escapeHtml(v.value ?? '-')}</td><td style="text-align:center"><span class="odd-val-badge">${escapeHtml(v.odd ?? '-')}</span></td></tr>`;
+          });
+          html += `</tbody></table>`;
+        });
+        html += `</div><div class="odds-note">Source : API-Football (/odds/live)</div></div>`;
+        box.innerHTML = html;
+        return;
+      }
+    }
 
     if (!bookmakers.length) {
-      box.innerHTML = '<div class="m-box">Aucune cote officielle disponible sur API-Football pour ce match.</div>';
+      box.innerHTML = `<div class="m-box">Aucune cote bookmaker disponible sur API-Football pour cette compétition (${escapeHtml(cur.league)}).</div>`;
       return;
     }
 
@@ -1298,7 +1454,7 @@ async function renderCotes(box) {
       html += `</div>`;
     });
 
-    html += `<div class="odds-note">Source : API-Football (/odds)</div></div>`;
+    html += `<div class="odds-note">Source : ${sourceLabel}</div></div>`;
     box.innerHTML = html;
   } catch (e) {
     box.innerHTML = `<div class="m-box">Cotes indisponibles (${escapeHtml(e.message)}).</div>`;
@@ -1312,7 +1468,7 @@ async function renderClassementMatch(box) {
     if (!rows.length) throw new Error();
     box.innerHTML = `<div class="m-box"><h4>🏆 CLASSEMENT</h4><table class="st-table"><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>Pts</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.rank}</td><td style="text-align:left">${escapeHtml(r.team.name)}</td><td>${r.all.played}</td><td><b>${r.points}</b></td></tr>`).join('')}</tbody></table></div>`;
   } catch (e) {
-    box.innerHTML = '<div class="m-box">Classement indisponible.</div>';
+    box.innerHTML = `<div class="m-box">Pas de classement de championnat disponible (${escapeHtml(cur.round || cur.league)}).</div>`;
   }
 }
 
